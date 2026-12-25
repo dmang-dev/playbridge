@@ -205,3 +205,80 @@ def test_best_lan_ip_prefers_the_home_network(monkeypatch):
     assert netutil.best_lan_ip() == "192.168.50.2"
     monkeypatch.setattr(netutil, "lan_addresses", lambda: [])
     assert netutil.best_lan_ip() == "172.20.0.10"
+
+
+# --- forwarder: connecting and finding the speaker -------------------------------------------
+
+
+def test_audio_only_disables_everything_but_raop():
+    from types import SimpleNamespace
+
+    from pyatv.const import Protocol
+
+    from playbridge.forwarder import audio_only
+
+    services = [SimpleNamespace(protocol=p, enabled=True)
+                for p in (Protocol.Companion, Protocol.AirPlay, Protocol.RAOP)]
+    conf = SimpleNamespace(services=services)
+    assert audio_only(conf) is conf
+    assert {s.protocol: s.enabled for s in services} == {
+        Protocol.Companion: False, Protocol.AirPlay: False, Protocol.RAOP: True}
+
+
+def _forwarder(target="Den", cached_ip=None):
+    from playbridge.forwarder import Forwarder
+
+    return Forwarder(PcmBuffer(cap_ms=250), target, 50, 1500, 30, cached_ip=cached_ip)
+
+
+def test_warm_up_caches_the_speaker_address(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from playbridge import forwarder
+
+    calls = []
+
+    async def fake_resolve(target, cached_ip=None, timeout=5):
+        calls.append(target)
+        return SimpleNamespace(name=target, address="192.0.2.9")
+
+    monkeypatch.setattr(forwarder, "resolve", fake_resolve)
+
+    async def run():
+        fwd = _forwarder()
+        fwd._warm_up()
+        await fwd._warm_task
+        fwd._warm_up()              # already known: no second lookup
+        assert fwd._warm_task.done()
+        return fwd
+
+    fwd = asyncio.run(run())
+    assert fwd._cached_ip == "192.0.2.9" and calls == ["Den"]
+
+    fwd.retarget("Office")          # a new speaker forgets the old address
+    assert fwd._cached_ip is None and fwd._warmed_for is None
+
+
+def test_warm_up_skipped_when_address_given(monkeypatch):
+    import asyncio
+
+    from playbridge import forwarder
+
+    async def fail(*a, **k):
+        raise AssertionError("should not scan")
+
+    monkeypatch.setattr(forwarder, "resolve", fail)
+
+    async def run():
+        fwd = _forwarder(cached_ip="192.0.2.9")
+        fwd._warm_up()
+        return fwd
+
+    fwd = asyncio.run(run())
+    assert fwd._warm_task is None and fwd._cached_ip == "192.0.2.9"
+
+
+def test_srptools_is_pinned_below_2():
+    text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"srptools>=1.0,<2"' in text

@@ -28,6 +28,9 @@ dependencies = [
     # playbridge patches two pyatv internals to stream live PCM, so it is pinned to the
     # minor version it was tested against.
     "pyatv>=0.18,<0.19",
+    # pyatv 0.18 accepts any srptools, but srptools 2.0 changed the API pyatv calls during
+    # pairing, so every connection to a HomePod fails with it.
+    "srptools>=1.0,<2",
     "aiohttp>=3.9",
     "zeroconf>=0.130",
     "ifaddr>=0.2",

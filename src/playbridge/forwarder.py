@@ -175,12 +175,27 @@ async def resolve(target: str, cached_ip: str | None = None, timeout: float = 5)
     raise LookupError(f"no AirPlay speaker named {target!r} found on the network")
 
 
+def audio_only(conf):
+    """Disable every service but RAOP on a pyatv config.
+
+    pyatv.connect sets up every service a device advertises, whatever protocol is asked for.
+    On a HomePod that includes Companion and the AirPlay remote-control tunnel, which playbridge
+    doesn't use; when the HomePod refuses one of them the whole connection fails.
+    """
+    from pyatv.const import Protocol
+
+    for service in conf.services:
+        if service.protocol != Protocol.RAOP:
+            service.enabled = False
+    return conf
+
+
 # --- the forwarding loop ---------------------------------------------------------------------
 
 
 class Forwarder:
     def __init__(self, buffer: PcmBuffer, target: str, volume: int, raop_latency_ms: int,
-                 idle_disconnect_s: int) -> None:
+                 idle_disconnect_s: int, cached_ip: str | None = None) -> None:
         self.buffer = buffer
         self.target = target
         self.volume = volume
@@ -190,7 +205,9 @@ class Forwarder:
         self.speaker = ""             # name of the connected speaker
         self.last_error = ""
         self.streaming_since = 0.0
-        self._cached_ip: str | None = None
+        self._cached_ip: str | None = cached_ip or None
+        self._warm_task: asyncio.Task | None = None
+        self._warmed_for: str | None = None
         self._atv = None
         self._stopping = asyncio.Event()
         self._task: asyncio.Task | None = None
@@ -202,6 +219,8 @@ class Forwarder:
 
     async def stop(self) -> None:
         self._stopping.set()
+        if self._warm_task and not self._warm_task.done():
+            self._warm_task.cancel()
         if self._task:
             try:
                 await asyncio.wait_for(self._task, 10)
@@ -213,7 +232,7 @@ class Forwarder:
 
     def retarget(self, target: str) -> None:
         if target != self.target:
-            self.target, self._cached_ip = target, None
+            self.target, self._cached_ip, self._warmed_for = target, None, None
 
     async def set_volume(self, volume: int) -> None:
         self.volume = max(0, min(100, int(volume)))
@@ -224,8 +243,31 @@ class Forwarder:
             except Exception as err:
                 log.warning("could not set speaker volume: %s", err)
 
+    def _warm_up(self) -> None:
+        """Look the speaker up in the background while there's no audio, so the first play
+        doesn't wait for a network scan (a scan by name takes the full scan timeout)."""
+        target = self.target
+        if not target or self._cached_ip or self._warmed_for == target:
+            return
+        if self._warm_task and not self._warm_task.done():
+            return
+        self._warmed_for = target
+
+        async def warm() -> None:
+            try:
+                conf = await resolve(target)
+            except Exception as err:
+                log.debug("could not look up %r ahead of time: %s", target, err)
+                return
+            if self.target == target:
+                self._cached_ip = str(conf.address)
+                log.info("found %s at %s", conf.name, conf.address)
+
+        self._warm_task = asyncio.get_running_loop().create_task(warm(), name="forwarder-warm")
+
     async def _wait_for_audio(self) -> bool:
         self.state = "waiting"
+        self._warm_up()
         while not self._stopping.is_set():
             if self.buffer.idle_for() < 0.5:
                 return True
@@ -237,7 +279,6 @@ class Forwarder:
 
     async def _run(self) -> None:
         import pyatv
-        from pyatv.const import Protocol
         from pyatv.interface import MediaMetadata
 
         backoff = 1.0
@@ -245,9 +286,11 @@ class Forwarder:
             loop = asyncio.get_running_loop()
             self.state = "connecting"
             try:
+                if self._warm_task and not self._warm_task.done():
+                    await asyncio.shield(self._warm_task)  # a lookup is already under way
                 conf = await resolve(self.target, self._cached_ip)
                 self._cached_ip = str(conf.address)
-                atv = await pyatv.connect(conf, loop, protocol=Protocol.RAOP)
+                atv = await pyatv.connect(audio_only(conf), loop)
             except Exception as err:
                 self._fail(f"could not reach speaker: {err}")
                 if await self._sleep(backoff):

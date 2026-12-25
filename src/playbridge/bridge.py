@@ -92,7 +92,8 @@ class Bridge:
             if self.receiver.needs_python_advertiser:
                 await self._start_advertiser()
             self.forwarder = Forwarder(self.buffer, self.cfg.target, self.cfg.volume,
-                                       self.cfg.raop_latency_ms, self.cfg.idle_disconnect_s)
+                                       self.cfg.raop_latency_ms, self.cfg.idle_disconnect_s,
+                                       cached_ip=self.target_ip if is_ip(self.target_ip or "") else None)
             self.forwarder.start()
             self.audio_running = True
             log.info("AirPlay receiver %r is up on port %d%s", self.cfg.name, self.receiver.port,
