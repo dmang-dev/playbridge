@@ -1,0 +1,159 @@
+diff --git a/common.c b/common.c
+index 6e0f12a..d25d4b3 100644
+--- a/common.c
++++ b/common.c
+@@ -561,60 +561,70 @@ uint8_t *base64_dec(char *input, int *outlen) {
+ #endif
+ 
+ #ifdef CONFIG_OPENSSL
++// Self-contained base64 (no OpenSSL BIO): this platform's libcrypto segfaults in
++// the base64 BIO (BIO_flush/BIO_write). Standard alphabet; encoder emits padded
++// base64 with no line breaks (the caller strips '='); decoder tolerates missing
++// padding (Apple strips it from challenges) and ignores non-alphabet characters.
++static const char b64_tbl[] =
++    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++
+ char *base64_enc(uint8_t *input, int length) {
+-  int oldState;
+-  pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldState);
+-  BIO *bmem, *b64;
+-  BUF_MEM *bptr;
+-  b64 = BIO_new(BIO_f_base64());
+-  bmem = BIO_new(BIO_s_mem());
+-  b64 = BIO_push(b64, bmem);
+-  BIO_set_flags(b64, BIO_FLAGS_BASE64_NO_NL);
+-  BIO_write(b64, input, length);
+-  (void)BIO_flush(b64);
+-  BIO_get_mem_ptr(b64, &bptr);
+-
+-  char *buf = (char *)malloc(bptr->length);
+-  if (buf == NULL)
++  int olen = 4 * ((length + 2) / 3);
++  char *out = (char *)malloc(olen + 1);
++  if (out == NULL)
+     die("could not allocate memory for buf in base64_enc");
+-  if (bptr->length) {
+-    memcpy(buf, bptr->data, bptr->length - 1);
+-    buf[bptr->length - 1] = 0;
++  int i = 0, j = 0;
++  while (i < length) {
++    unsigned int o0 = (unsigned int)input[i++];
++    unsigned int o1 = i < length ? (unsigned int)input[i++] : 0;
++    unsigned int o2 = i < length ? (unsigned int)input[i++] : 0;
++    unsigned int tri = (o0 << 16) | (o1 << 8) | o2;
++    out[j++] = b64_tbl[(tri >> 18) & 0x3F];
++    out[j++] = b64_tbl[(tri >> 12) & 0x3F];
++    out[j++] = b64_tbl[(tri >> 6) & 0x3F];
++    out[j++] = b64_tbl[tri & 0x3F];
+   }
+-
+-  BIO_free_all(b64);
+-
+-  pthread_setcancelstate(oldState, NULL);
+-  return buf;
++  int mod = length % 3;
++  if (mod == 1) {
++    out[olen - 1] = '=';
++    out[olen - 2] = '=';
++  } else if (mod == 2) {
++    out[olen - 1] = '=';
++  }
++  out[olen] = '\0';
++  return out;
+ }
+ 
+ uint8_t *base64_dec(char *input, int *outlen) {
+-  int oldState;
+-  pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldState);
+-  BIO *bmem, *b64;
+-  int inlen = strlen(input);
+-
+-  b64 = BIO_new(BIO_f_base64());
+-  BIO_set_flags(b64, BIO_FLAGS_BASE64_NO_NL);
+-  bmem = BIO_new(BIO_s_mem());
+-  b64 = BIO_push(b64, bmem);
+-
+-  // Apple cut the padding off their challenges; restore it
+-  BIO_write(bmem, input, inlen);
+-  while (inlen++ & 3)
+-    BIO_write(bmem, "=", 1);
+-  (void)BIO_flush(bmem);
+-
+-  int bufsize = strlen(input) * 3 / 4 + 1;
+-  uint8_t *buf = malloc(bufsize);
+-  int nread;
+-
+-  nread = BIO_read(b64, buf, bufsize);
+-
+-  BIO_free_all(b64);
+-
+-  *outlen = nread;
+-  pthread_setcancelstate(oldState, NULL);
++  int8_t rev[256];
++  int i;
++  for (i = 0; i < 256; i++)
++    rev[i] = -1;
++  for (i = 0; i < 64; i++)
++    rev[(unsigned char)b64_tbl[i]] = (int8_t)i;
++  int inlen = (int)strlen(input);
++  uint8_t *buf = (uint8_t *)malloc((size_t)inlen * 3 / 4 + 3);
++  if (buf == NULL) {
++    *outlen = 0;
++    return NULL;
++  }
++  unsigned int val = 0;
++  int bits = 0, olen = 0;
++  for (i = 0; i < inlen; i++) {
++    unsigned char c = (unsigned char)input[i];
++    if (c == '=')
++      break;
++    int d = rev[c];
++    if (d < 0)
++      continue;
++    val = (val << 6) | (unsigned int)d;
++    bits += 6;
++    if (bits >= 8) {
++      bits -= 8;
++      buf[olen++] = (uint8_t)((val >> bits) & 0xFF);
++    }
++  }
++  *outlen = olen;
+   return buf;
+ }
+ #endif
+diff --git a/mdns_tinysvcmdns.c b/mdns_tinysvcmdns.c
+index ad6be65..02a117f 100644
+--- a/mdns_tinysvcmdns.c
++++ b/mdns_tinysvcmdns.c
+@@ -39,6 +39,13 @@
+ static struct mdnsd *svr = NULL;
+ 
+ static int mdns_tinysvcmdns_register(char *apname, int port) {
++  // mDNS self-advertising disabled in this build: on a dual-homed Windows/MSYS host
++  // tinysvcmdns binds the wrong interface and conflicts with the external advertiser.
++  // Discovery is handled by a Python zeroconf process bound to the LAN interface;
++  // shairport-sync remains a pure RTSP/audio receiver.
++  (void)apname;
++  (void)port;
++  return 0;
+   struct ifaddrs *ifalist;
+   struct ifaddrs *ifa;
+ 
+@@ -100,6 +107,8 @@ static int mdns_tinysvcmdns_register(char *apname, int port) {
+       continue;
+     // only check for the named interface, if specified
+     if ((config.interface == NULL) || (strcmp(config.interface, ifa->ifa_name) == 0)) {
++      if (ifa->ifa_addr == NULL) // Cygwin/MSYS can return interfaces with no address
++        continue;
+       switch (ifa->ifa_addr->sa_family) {
+       case AF_INET: { // ipv4
+         uint32_t ip = ((struct sockaddr_in *)ifa->ifa_addr)->sin_addr.s_addr;
+@@ -117,7 +126,7 @@ static int mdns_tinysvcmdns_register(char *apname, int port) {
+     }
+   }
+ 
+-  freeifaddrs(ifa);
++  freeifaddrs(ifalist);
+ 
+   char *txtwithoutmetadata[] = {MDNS_RECORD_WITHOUT_METADATA, NULL};
+ #ifdef CONFIG_METADATA

@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "playbridge"
+dynamic = ["version"]
+description = "A virtual UniFi PowerAmp: the UniFi Play app adopts it, and AirPlay audio sent to it plays on the AirPlay speakers you already own."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "dmang-dev" }]
+keywords = ["airplay", "unifi", "unifi-play", "poweramp", "homepod", "shairport-sync", "pyatv", "bridge"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Home Automation",
+    "Topic :: Multimedia :: Sound/Audio",
+]
+dependencies = [
+    # playbridge patches two pyatv internals to stream live PCM, so it is pinned to the
+    # minor version it was tested against.
+    "pyatv>=0.18,<0.19",
+    "aiohttp>=3.9",
+    "zeroconf>=0.130",
+    "ifaddr>=0.2",
+    "cryptography>=42",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/dmang-dev/playbridge"
+Issues = "https://github.com/dmang-dev/playbridge/issues"
+
+[project.scripts]
+playbridge = "playbridge.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "playbridge.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+playbridge = ["static/*", "_vendor/shairport/*", "_vendor/shairport/licenses/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

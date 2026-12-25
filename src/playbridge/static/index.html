@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>playbridge</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1c1f24; --muted: #6b7280; --line: #e3e6ea;
+    --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --chip: #eef1f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --card: #1a1d23; --text: #e6e8eb; --muted: #9aa1ab; --line: #2a2f37;
+            --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --chip: #242931; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 18px 24px 6px; }
+  header h1 { font-size: 20px; margin: 0; }
+  header .v { color: var(--muted); font-size: 13px; }
+  main { max-width: 980px; margin: 0 auto; padding: 8px 24px 40px; display: grid; gap: 16px;
+         grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .wide { grid-column: 1 / -1; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+       margin: 0 0 12px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 14px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .state { font-size: 22px; font-weight: 600; }
+  .err { color: var(--bad); font-size: 13px; white-space: pre-wrap; }
+  button { font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--line);
+           background: var(--chip); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  select, input[type=text], input[type=number] { font: inherit; padding: 6px 8px; border-radius: 7px;
+           border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
+  select { flex: 1; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  .vol { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+  form.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 20px; }
+  form.settings label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+  form.settings label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+  form.settings small { color: var(--muted); font-size: 12px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  #log { font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; height: 260px; overflow: auto;
+         background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px; white-space: pre-wrap; }
+  #log .WARNING { color: var(--warn); } #log .ERROR { color: var(--bad); }
+  .checks div { padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .checks pre { margin: 4px 0 0 16px; font-size: 12px; white-space: pre-wrap; color: var(--muted); }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 0 24px 24px; }
+</style>
+</head>
+<body>
+<header><h1>playbridge</h1><span class="v">v{{VERSION}}</span><span class="v" id="uptime"></span></header>
+<main>
+  <section class="card">
+    <h2>Audio</h2>
+    <div class="state" id="fwdState">…</div>
+    <div class="hint" id="fwdHint"></div>
+    <div class="err" id="fwdErr"></div>
+    <div class="row" style="margin-top:14px">
+      <select id="speaker" aria-label="Speaker"><option value="">Choose a speaker…</option></select>
+      <button id="scan">Scan</button>
+    </div>
+    <div class="row">
+      <span aria-hidden="true">🔈</span>
+      <input type="range" id="volume" min="0" max="100" aria-label="Speaker volume">
+      <span class="vol" id="volText"></span>
+    </div>
+    <div class="row"><button id="startStop" class="primary">Start</button></div>
+  </section>
+
+  <section class="card">
+    <h2>AirPlay receiver</h2>
+    <dl class="kv">
+      <dt>Status</dt><dd id="rxStatus">…</dd>
+      <dt>Name</dt><dd id="rxName"></dd>
+      <dt>Port</dt><dd id="rxPort"></dd>
+      <dt>Address</dt><dd id="rxIp"></dd>
+      <dt>shairport</dt><dd id="rxSps"></dd>
+    </dl>
+    <div class="err" id="rxErr"></div>
+  </section>
+
+  <section class="card">
+    <h2>UniFi Play</h2>
+    <dl class="kv">
+      <dt>Status</dt><dd id="emStatus">…</dd>
+      <dt>Name</dt><dd id="emName"></dd>
+      <dt>Space</dt><dd id="emSpace"></dd>
+      <dt>Firmware</dt><dd id="emFw"></dd>
+      <dt>App links</dt><dd id="emConn"></dd>
+    </dl>
+    <div class="err" id="emErr"></div>
+    <div class="row"><button id="emReset">Forget adoption</button></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Settings</h2>
+    <form class="settings" id="settings">
+      <label>AirPlay name <input type="text" name="name" maxlength="60"></label>
+      <label>Speaker (name or IP) <input type="text" name="target"></label>
+      <label>Release speaker after idle (s, 0 = never) <input type="number" name="idle_disconnect_s" min="0"></label>
+      <label>AirPlay port <input type="number" name="airplay_port" min="1" max="65535"></label>
+      <label>Announce on address <input type="text" name="interface_ip" placeholder="automatic"></label>
+      <label>shairport-sync path <input type="text" name="shairport_path" placeholder="automatic"></label>
+      <label>Receive latency offset (s) <input type="number" name="sps_latency_offset" step="0.05">
+        <small>2.0 + offset − buffer must stay above 0.2</small></label>
+      <label>Receive buffer (s) <input type="number" name="sps_buffer" step="0.05" min="0"></label>
+      <label>Send latency (ms) <input type="number" name="raop_latency_ms" step="50" min="200">
+        <small>HomePod stereo pairs go silent below ~1200</small></label>
+      <label>Backlog cap (ms) <input type="number" name="buffer_cap_ms" step="50" min="50"></label>
+      <label>Emulator firmware <input type="text" name="emulator_firmware"></label>
+      <label class="check"><input type="checkbox" name="emulator"> UniFi Play emulator</label>
+      <label class="check"><input type="checkbox" name="autostart"> Start audio on launch</label>
+    </form>
+    <div class="row"><button class="primary" id="save">Save</button><span class="hint" id="saveMsg"></span></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Checks</h2>
+    <div class="row"><button id="doctor">Run checks</button></div>
+    <div class="checks" id="checks"></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Log</h2>
+    <div id="log" aria-live="polite"></div>
+  </section>
+</main>
+<footer>Not affiliated with or endorsed by Ubiquiti Inc. or Apple Inc. UniFi is a trademark of Ubiquiti Inc.; AirPlay and HomePod are trademarks of Apple Inc.</footer>
+<script>
+const $ = (id) => document.getElementById(id);
+let status = null, logSince = 0, volDragging = false, formDirty = false;
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json", "X-Playbridge": "1"},
+    body: JSON.stringify(body)};
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+function dot(cls, text) { return `<span class="dot ${cls}"></span>${text}`; }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function render(s) {
+  status = s;
+  $("uptime").textContent = `up ${Math.floor(s.uptime_s / 60)} min`;
+  const f = s.forwarder, rx = s.receiver, em = s.emulator, cfg = s.config;
+  const labels = {idle: "Stopped", waiting: "Ready", connecting: "Connecting…", streaming: "Playing", error: "Problem"};
+  $("fwdState").textContent = f ? labels[f.state] || f.state : (s.audio_running ? "…" : "Stopped");
+  $("fwdHint").textContent = !cfg.target ? "Choose the speaker to play on." :
+    f && f.state === "streaming" ? `On ${f.speaker} · buffer ${f.buffer_ms} ms` :
+    f && f.state === "waiting" ? `Pick “${cfg.name}” in the iPhone's AirPlay menu. Plays on ${cfg.target}.` : "";
+  $("fwdErr").textContent = (f && f.state === "error" && f.last_error) || "";
+  $("startStop").textContent = s.audio_running ? "Stop" : "Start";
+  if (!volDragging) { $("volume").value = cfg.volume; $("volText").textContent = cfg.volume; }
+  const sel = $("speaker");
+  if (cfg.target && ![...sel.options].some(o => o.value === cfg.target)) {
+    sel.add(new Option(cfg.target, cfg.target));
+  }
+  sel.value = cfg.target;
+
+  $("rxStatus").innerHTML = rx ? (rx.running ? dot("ok", rx.receiving ? "Receiving audio" : "Listening")
+                                             : dot("bad", "Not running")) : dot("", "Stopped");
+  $("rxName").textContent = cfg.name;
+  $("rxPort").textContent = rx ? rx.port + (rx.port !== cfg.airplay_port ? ` (${cfg.airplay_port} was busy)` : "") : "–";
+  $("rxIp").textContent = s.announce_ip + (s.advertiser ? " (announced by playbridge)" : "");
+  $("rxSps").textContent = rx ? `${rx.shairport.version}${rx.shairport.bundled ? " (bundled)" : ""}` : "–";
+  $("rxErr").textContent = s.receiver_error || (rx && rx.last_error) || "";
+
+  $("emStatus").innerHTML = em ? (em.adopted ? dot("ok", "Adopted") : dot("warn", "Waiting for setup in the app"))
+                               : dot("", cfg.emulator ? "Not running" : "Off");
+  $("emName").textContent = em ? em.name : "–";
+  $("emSpace").textContent = em ? em.space : "–";
+  $("emFw").textContent = em ? em.firmware : "–";
+  $("emConn").textContent = em ? em.app_connections : "–";
+  $("emErr").textContent = s.emulator_error || "";
+  $("emReset").disabled = !em || !em.adopted;
+
+  if (!formDirty) fillForm(cfg);
+}
+
+function fillForm(cfg) {
+  for (const el of $("settings").elements) {
+    if (!(el.name in cfg)) continue;
+    if (el.type === "checkbox") el.checked = cfg[el.name]; else el.value = cfg[el.name];
+  }
+}
+
+async function refresh() {
+  try { render(await api("/api/status")); } catch (e) { $("fwdState").textContent = "Disconnected"; }
+  try {
+    const {records} = await api(`/api/logs?since=${logSince}`);
+    const box = $("log"), atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+    for (const r of records) {
+      logSince = r.n;
+      const t = new Date(r.t * 1000).toLocaleTimeString();
+      box.insertAdjacentHTML("beforeend", `<div class="${r.level}">${t} ${esc(r.src)}: ${esc(r.msg)}</div>`);
+    }
+    while (box.childElementCount > 500) box.firstChild.remove();
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  } catch (e) {}
+}
+
+$("scan").onclick = async () => {
+  const btn = $("scan"); btn.disabled = true; btn.textContent = "Scanning…";
+  try {
+    const {speakers} = await api("/api/speakers");
+    const sel = $("speaker"), current = status?.config.target || "";
+    sel.innerHTML = '<option value="">Choose a speaker…</option>';
+    for (const sp of speakers) sel.add(new Option(`${sp.name} — ${sp.address}${sp.model ? " · " + sp.model : ""}`, sp.name));
+    if (current && ![...sel.options].some(o => o.value === current)) sel.add(new Option(current, current));
+    sel.value = current;
+    if (!speakers.length) alert("No AirPlay speakers found.");
+  } catch (e) { alert(e.message); }
+  btn.disabled = false; btn.textContent = "Scan";
+};
+$("speaker").onchange = async (e) => {
+  try { render({...status, config: (await api("/api/settings", {target: e.target.value})).config}); } catch (err) { alert(err.message); }
+};
+$("volume").oninput = (e) => { volDragging = true; $("volText").textContent = e.target.value; };
+$("volume").onchange = async (e) => {
+  try { await api("/api/volume", {volume: +e.target.value}); } catch (err) { alert(err.message); }
+  volDragging = false;
+};
+$("startStop").onclick = async () => {
+  const btn = $("startStop"); btn.disabled = true;
+  try { await api(status?.audio_running ? "/api/audio/stop" : "/api/audio/start", {}); } catch (e) { alert(e.message); }
+  btn.disabled = false; refresh();
+};
+$("emReset").onclick = async () => {
+  if (!confirm("Forget the adoption? The UniFi Play app will offer to set the device up again.")) return;
+  try { await api("/api/emulator/reset", {}); } catch (e) { alert(e.message); }
+  refresh();
+};
+$("settings").oninput = () => { formDirty = true; $("saveMsg").textContent = "Unsaved changes"; };
+$("save").onclick = async () => {
+  const changes = {};
+  for (const el of $("settings").elements) {
+    if (!el.name) continue;
+    changes[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value;
+  }
+  try {
+    const {config} = await api("/api/settings", changes);
+    formDirty = false; $("saveMsg").textContent = "Saved"; fillForm(config);
+  } catch (e) { $("saveMsg").textContent = e.message; }
+};
+$("doctor").onclick = async () => {
+  const btn = $("doctor"); btn.disabled = true; $("checks").textContent = "Checking…";
+  try {
+    const {checks} = await api("/api/doctor");
+    const cls = {ok: "ok", warn: "warn", fail: "bad", info: ""};
+    $("checks").innerHTML = checks.map(c =>
+      `<div>${dot(cls[c.state], `<b>${esc(c.name)}</b>: ${esc(c.detail)}`)}${c.fix ? `<pre>${esc(c.fix)}</pre>` : ""}</div>`).join("");
+  } catch (e) { $("checks").textContent = e.message; }
+  btn.disabled = false;
+};
+
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

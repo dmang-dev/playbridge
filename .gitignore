@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+
+# Windows shairport bundle: populated by scripts/vendor_windows.py, never committed
+src/playbridge/_vendor/
+
+# Runtime state that must never be published
+*.log
+logs/
+certs/
+*.key
+*.pem
+*.crt
+config.json
+emulator-state.json
+
+# Ubiquiti app packages (copyrighted; never redistribute)
+*.apk
+*.xapk
+
+# Captured audio and local build output
+*.bin
+*.out
+
+# Local tool settings
+.claude/
+.vscode/
+.idea/
